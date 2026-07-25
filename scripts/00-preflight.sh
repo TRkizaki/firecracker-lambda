@@ -156,6 +156,18 @@ for t in jq mkfs.ext4 debugfs unsquashfs fakeroot socat iptables; do
     fi
 done
 
+# Checked by linkage, not by name: Stage D's minimal rootfs has no dynamic loader,
+# so a dynamic busybox produces a guest whose shell cannot execute. Distributions
+# routinely ship a dynamic busybox with the static build in a separate package.
+if BB="$(static_busybox_path)"; then
+    ok "busybox (static)" "$BB"
+elif command -v busybox >/dev/null 2>&1; then
+    bad "busybox (static)" "only a dynamic build at $(command -v busybox)" \
+        "make deps        # installs a statically linked busybox"
+else
+    bad "busybox (static)" "missing" "make deps        # installs a statically linked busybox"
+fi
+
 # Deliberately queried via 'rustup toolchain list'. Invoking rustc/cargo inside the
 # repository makes rustup honour rust-toolchain.toml and *download* the pinned
 # toolchain — a side effect a read-only preflight must not have.
@@ -309,4 +321,13 @@ if [ ${#FIXES[@]} -gt 0 ]; then
     exit 1
 fi
 
-printf '\n%sready.%s  next: make deps toolchain\n' "$C_GRN" "$C_OFF"
+# Suggest the first step that is not already done, rather than a fixed string that
+# goes stale the moment the earlier stages complete.
+if [ ! -x "${FCL_ROOT}/bin/firecracker" ]; then
+    NEXT="make firecracker"
+elif [ ! -f "${FCL_ROOT}/artifacts/${GUEST_KERNEL}" ]; then
+    NEXT="make artifacts"
+else
+    NEXT="make net-up SLOT=0 && make run SLOT=0"
+fi
+printf '\n%sready.%s  next: %s\n' "$C_GRN" "$C_OFF" "$NEXT"

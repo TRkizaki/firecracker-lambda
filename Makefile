@@ -40,11 +40,11 @@ preflight:
 
 ## deps: install host packages and enable ip_forward (sudo)
 deps:
-	$(call pending,B,02-toolchain.md,scripts/01-install-host-deps.sh)
+	@$(S)/01-install-host-deps.sh
 
 ## toolchain: install the pinned Rust toolchain and musl target
 toolchain:
-	$(call pending,B,02-toolchain.md,scripts/02-install-toolchain.sh)
+	@$(S)/02-install-toolchain.sh
 
 # ------------------------------------------------------------- Stage C -----
 

@@ -37,6 +37,34 @@ load_profile() {
     set -a; . "$f"; set +a
 }
 
+# ------------------------------------------------------------- busybox ------
+
+# Print the path of a statically linked busybox, or fail.
+#
+# Stage D builds the minimal rootfs around busybox and it must be *static*: that
+# image has no dynamic loader, so a dynamic busybox yields a guest whose shell
+# cannot execute at all. Distributions commonly ship a dynamic /usr/bin/busybox
+# with the static build in a separate package, so `command -v busybox` is the
+# wrong test — linkage is what matters, not presence.
+static_busybox_path() {
+    local p out
+    for p in /bin/busybox /usr/bin/busybox /sbin/busybox /usr/sbin/busybox; do
+        [ -x "$p" ] || continue
+        # ldd exits 1 for a static binary, so capture its output before matching.
+        # `ldd … | grep -q` under `set -o pipefail` fails even when grep matches,
+        # reporting every static binary as dynamic — the opposite of the truth.
+        out="$(ldd "$p" 2>&1 || true)"
+        case "$out" in
+            # glibc phrases it the first way; musl and some toolchains the second.
+            *'not a dynamic executable'*|*'statically linked'*)
+                printf '%s\n' "$p"
+                return 0
+                ;;
+        esac
+    done
+    return 1
+}
+
 # --------------------------------------------------------------- ipv4 -------
 
 # Dotted quad -> unsigned 32-bit integer.
