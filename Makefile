@@ -78,13 +78,17 @@ net-down-all:
 
 # ------------------------------------------------------------- Stage F -----
 
-## run: boot a microVM in SLOT
+## run: boot a microVM in SLOT (foreground; add DETACH=1 for background)
 run:
-	$(call pending,F,05-firecracker-config.md,config/vm-base.json + scripts/07-run-vm.sh)
+	@$(S)/07-run-vm.sh $(SLOT) --runtime $(RUNTIME) $(if $(DETACH),--detach,)
 
 ## stop: terminate the microVM in SLOT
 stop:
-	$(call pending,F,06-runbook-boot-invoke.md,scripts/07-run-vm.sh --stop)
+	@$(S)/07-run-vm.sh $(SLOT) --stop
+
+## vm-config: generate and print the config for SLOT without booting
+vm-config:
+	@$(S)/07-run-vm.sh $(SLOT) --runtime $(RUNTIME) --config-only
 
 # ------------------------------------------------------------- Stage G -----
 
@@ -126,4 +130,5 @@ distclean: clean
 	@printf 'removed artifacts, binaries and build output\n'
 
 .PHONY: help preflight deps toolchain firecracker artifacts net-up net-down \
-        run stop invoke daemon bench verify-isolation clean distclean net-down-all artifacts-python
+        run stop vm-config invoke daemon bench verify-isolation clean distclean \
+        net-down-all artifacts-python
