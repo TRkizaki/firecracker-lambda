@@ -1,0 +1,121 @@
+# firecracker-lambda
+#
+# Every target maps to one script in scripts/ or one crate in crates/.
+# Targets belonging to stages that are not built yet say so and exit non-zero,
+# naming the document that specifies them.
+
+SHELL := /usr/bin/env bash
+.DEFAULT_GOAL := help
+
+SLOT    ?= 0
+RUNTIME ?= rust-static
+PAYLOAD ?= {}
+
+S := scripts
+
+# Print what a not-yet-implemented target will do.
+# $(1) stage letter, $(2) unused, $(3) what it will produce
+define pending
+	@printf '\033[33mnot built yet\033[0m — Stage $(1)\n'; \
+	 printf '  will produce: $(3)\n'; \
+	 exit 1
+endef
+
+## help: list targets
+help:
+	@printf '\033[1mfirecracker-lambda\033[0m\n\n'
+	@grep -E '^## ' $(MAKEFILE_LIST) | sed 's/^## //' \
+	  | awk '{i=index($$0,": "); \
+	          printf "  \033[36m%-17s\033[0m %s\n", substr($$0,1,i-1), substr($$0,i+2)}'
+	@printf '\nvariables: SLOT=%s RUNTIME=%s\n' '$(SLOT)' '$(RUNTIME)'
+	@printf 'start with: \033[1mmake preflight\033[0m\n'
+
+# ------------------------------------------------------------- Stage A -----
+
+## preflight: check this host can run Firecracker; write config/host-profile.env
+preflight:
+	@$(S)/00-preflight.sh
+
+# ------------------------------------------------------------- Stage B -----
+
+## deps: install host packages and enable ip_forward (sudo)
+deps:
+	$(call pending,B,02-toolchain.md,scripts/01-install-host-deps.sh)
+
+## toolchain: install the pinned Rust toolchain and musl target
+toolchain:
+	$(call pending,B,02-toolchain.md,scripts/02-install-toolchain.sh)
+
+# ------------------------------------------------------------- Stage C -----
+
+## firecracker: download and verify the Firecracker binary into bin/
+firecracker:
+	$(call pending,C,01-host-requirements.md,scripts/03-fetch-firecracker.sh)
+
+# ------------------------------------------------------------- Stage D -----
+
+## artifacts: fetch the guest kernel and build the rootfs images
+artifacts:
+	$(call pending,D,03-guest-artifacts.md,scripts/04-build-rootfs.sh + artifacts/)
+
+# ------------------------------------------------------------- Stage E -----
+
+## net-up: create the TAP device and NAT rules for SLOT (sudo)
+net-up:
+	$(call pending,E,04-networking.md,scripts/05-net-up.sh)
+
+## net-down: remove the TAP device and every rule it added for SLOT (sudo)
+net-down:
+	$(call pending,E,04-networking.md,scripts/06-net-down.sh)
+
+# ------------------------------------------------------------- Stage F -----
+
+## run: boot a microVM in SLOT
+run:
+	$(call pending,F,05-firecracker-config.md,config/vm-base.json + scripts/07-run-vm.sh)
+
+## stop: terminate the microVM in SLOT
+stop:
+	$(call pending,F,06-runbook-boot-invoke.md,scripts/07-run-vm.sh --stop)
+
+# ------------------------------------------------------------- Stage G -----
+
+## invoke: send one invocation to SLOT with PAYLOAD
+invoke:
+	$(call pending,G,07-agent-protocol.md,scripts/08-invoke.sh)
+
+# ------------------------------------------------------------- Stage H -----
+
+## daemon: run the control plane on :8080
+daemon:
+	$(call pending,H,10-control-plane.md,crates/controlplane)
+
+## bench: concurrent cold boots at N = 1/8/32/64
+bench:
+	$(call pending,H,10-control-plane.md,crates/bench)
+
+# ----------------------------------------------------------- verification ---
+
+## verify-isolation: assert the seven trust-model invariants
+verify-isolation:
+	$(call pending,G,11-production-roadmap.md,scripts/09-verify-isolation.sh)
+
+## clean: remove run state and report anything that leaked
+clean:
+	@rm -rf run/slot*
+	@printf 'checking for leaks…\n'
+	@out=$$(pgrep -a firecracker || true); \
+	 if [ -n "$$out" ]; then printf '  \033[31morphan firecracker processes:\033[0m\n%s\n' "$$out"; \
+	 else printf '  no orphan processes\n'; fi
+	@out=$$(ip -o link show 2>/dev/null | grep -o 'fc-tap[0-9]*' || true); \
+	 if [ -n "$$out" ]; then printf '  \033[31mleftover tap devices:\033[0m %s\n' "$$out"; \
+	    printf '  remove with: make net-down SLOT=<n>\n'; \
+	 else printf '  no leftover tap devices\n'; fi
+
+## distclean: clean, plus remove downloaded artifacts and binaries
+distclean: clean
+	@rm -rf artifacts/* bin/* target
+	@printf 'removed artifacts, binaries and build output\n'
+
+.PHONY: help preflight deps toolchain firecracker artifacts net-up net-down \
+        run stop invoke daemon bench verify-isolation clean distclean

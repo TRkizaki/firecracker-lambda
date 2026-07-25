@@ -1,0 +1,22 @@
+# Single source of truth for every pinned version.
+# Sourced by scripts/*.sh and read by the Makefile — docs and scripts cannot drift.
+
+# Firecracker release (github.com/firecracker-microvm/firecracker/releases)
+FC_VERSION=v1.16.1
+
+# Guest artifacts live in the Firecracker CI bucket. NOTE: the newest *populated*
+# artifact set is v1.15 — the v1.16 prefix exists but is empty. Verified 2026-07-25.
+FC_CI_VERSION=v1.15
+FC_CI_BUCKET=https://s3.amazonaws.com/spec.ccfc.min
+
+# Guest kernel. 6.1 is the current LTS line in the CI bucket; 5.10 is also published.
+GUEST_KERNEL=vmlinux-6.1.155
+
+# Base image used to build the Python rootfs.
+UBUNTU_BASE=ubuntu-24.04.squashfs
+
+# Rust toolchain. Must match rust-toolchain.toml.
+RUST_VERSION=1.97.1
+
+# BusyBox used to build the minimal rootfs from scratch.
+BUSYBOX_VERSION=1.36.1

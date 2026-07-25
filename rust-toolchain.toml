@@ -1,0 +1,10 @@
+[toolchain]
+# Must match RUST_VERSION in ../VERSIONS.
+channel = "1.97.1"
+# musl targets give us statically linked binaries with no libc in the guest image,
+# which is what lets the minimal rootfs stay at ~16 MiB.
+targets = [
+    "x86_64-unknown-linux-musl",
+    "aarch64-unknown-linux-musl",
+]
+components = ["rustfmt", "clippy"]
