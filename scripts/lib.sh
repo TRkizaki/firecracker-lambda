@@ -37,6 +37,54 @@ load_profile() {
     set -a; . "$f"; set +a
 }
 
+# ------------------------------------------------------------ slot network --
+
+# Derive every per-slot network value from the slot index and the host profile.
+# Sets: FCL_TAP FCL_HOST_IP FCL_GUEST_IP FCL_SUBNET FCL_NETMASK FCL_MAC FCL_TAG
+#
+# Slot N gets its own /30 — network, host, guest, broadcast, and nothing else.
+# There is no shared bridge, so slots have no route or ARP path to one another.
+fcl_slot_net() {
+    local slot="$1"
+
+    case "$slot" in
+        ''|*[!0-9]*) die "slot must be a number, got: ${slot}" ;;
+    esac
+    [ "$slot" -ge 0 ] && [ "$slot" -le 255 ] \
+        || die "slot must be 0-255 (the /30 scheme allows 256 per host), got: ${slot}"
+
+    [ -n "${FCL_GUEST_CIDR_BASE:-}" ] || die "FCL_GUEST_CIDR_BASE unset — run 'make preflight'"
+
+    FCL_TAP="fc-tap${slot}"
+    FCL_HOST_IP="${FCL_GUEST_CIDR_BASE}.${slot}.1"
+    FCL_GUEST_IP="${FCL_GUEST_CIDR_BASE}.${slot}.2"
+    FCL_SUBNET="${FCL_GUEST_CIDR_BASE}.${slot}.0/30"
+    FCL_NETMASK="255.255.255.252"
+    # Locally-administered range, derived from the slot index: deterministic and
+    # collision-free without any allocation state.
+    FCL_MAC="$(printf '06:00:AC:10:00:%02x' $((slot + 2)))"
+    # Tags every firewall rule this slot owns, so teardown removes exactly what
+    # setup added even if the host profile changed in between.
+    FCL_TAG="fcl-slot${slot}"
+}
+
+# Emit this slot's firewall rules, one per line, as:
+#     <table>|<chain>|<position>|<spec…>
+#
+# Both 05-net-up.sh and 06-net-down.sh read from here, so a rule can never be
+# added in one place and removed differently in the other.
+#
+# Position matters: the link-local DROP must precede the ACCEPT rules, or guest
+# traffic to the cloud metadata service is accepted before it is ever dropped.
+fcl_net_rules() {
+    local tap="$1" subnet="$2" iface="$3" tag="$4"
+    printf '%s\n' \
+      "filter|FORWARD|1|-i ${tap} -d 169.254.0.0/16 -m comment --comment ${tag} -j DROP" \
+      "filter|FORWARD|2|-i ${tap} -o ${iface} -m comment --comment ${tag} -j ACCEPT" \
+      "filter|FORWARD|3|-i ${iface} -o ${tap} -m conntrack --ctstate RELATED,ESTABLISHED -m comment --comment ${tag} -j ACCEPT" \
+      "nat|POSTROUTING|append|-s ${subnet} -o ${iface} -m comment --comment ${tag} -j MASQUERADE"
+}
+
 # ------------------------------------------------------------- busybox ------
 
 # Print the path of a statically linked busybox, or fail.

@@ -2,7 +2,7 @@
 #
 # Every target maps to one script in scripts/ or one crate in crates/.
 # Targets belonging to stages that are not built yet say so and exit non-zero,
-# naming the document that specifies them.
+# naming the stage that owns them.
 
 SHELL := /usr/bin/env bash
 .DEFAULT_GOAL := help
@@ -66,11 +66,15 @@ artifacts-python:
 
 ## net-up: create the TAP device and NAT rules for SLOT (sudo)
 net-up:
-	$(call pending,E,04-networking.md,scripts/05-net-up.sh)
+	@$(S)/05-net-up.sh $(SLOT)
 
 ## net-down: remove the TAP device and every rule it added for SLOT (sudo)
 net-down:
-	$(call pending,E,04-networking.md,scripts/06-net-down.sh)
+	@$(S)/06-net-down.sh $(SLOT)
+
+## net-down-all: tear down every slot found on the host (sudo)
+net-down-all:
+	@$(S)/06-net-down.sh --all
 
 # ------------------------------------------------------------- Stage F -----
 
@@ -122,4 +126,4 @@ distclean: clean
 	@printf 'removed artifacts, binaries and build output\n'
 
 .PHONY: help preflight deps toolchain firecracker artifacts net-up net-down \
-        run stop invoke daemon bench verify-isolation clean distclean
+        run stop invoke daemon bench verify-isolation clean distclean net-down-all artifacts-python

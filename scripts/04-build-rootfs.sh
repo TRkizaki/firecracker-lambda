@@ -132,12 +132,32 @@ build_rust_rootfs() {
     install -m 0755 "$bb" "${stage}/bin/busybox"
 
     # A curated applet set: enough to debug from a shell inside the guest, and
-    # enough for the agent to shell out if it ever needs to.
+    # enough to verify the trust-model invariants from inside a guest — which is
+    # why wget and nc are here. An earlier list omitted wget, and the isolation
+    # check that reaches for the metadata service failed with "wget: not found"
+    # rather than being blocked. A security test that cannot run is worse than
+    # one that fails: it reports success.
     local applets="sh ash ls cat echo mount umount mkdir rmdir rm cp mv ln
                    ps kill sleep dmesg ip ping hostname uname df du grep sed
-                   awk head tail wc chmod chown sync poweroff reboot env"
-    local a
-    for a in $applets; do ln -sf busybox "${stage}/bin/${a}"; done
+                   awk head tail wc chmod chown sync poweroff reboot env
+                   wget nc telnet netstat route ifconfig arping traceroute
+                   md5sum sha256sum find xargs tr cut sort uniq test true false"
+
+    # Only link applets this busybox actually provides. A symlink to a
+    # non-existent applet looks fine in the image and fails at runtime with
+    # "applet not found" — the same vacuous-success problem in another form.
+    local available a linked=0 skipped=""
+    available="$("${stage}/bin/busybox" --list 2>/dev/null || true)"
+    for a in $applets; do
+        if printf '%s\n' "$available" | grep -qx "$a"; then
+            ln -sf busybox "${stage}/bin/${a}"
+            linked=$((linked + 1))
+        else
+            skipped="${skipped} ${a}"
+        fi
+    done
+    info "busybox: ${linked} applets linked"
+    [ -z "$skipped" ] || warn "not provided by this busybox:${skipped}"
 
     printf 'root:x:0:0:root:/:/bin/sh\n'     > "${stage}/etc/passwd"
     printf 'root:x:0:\n'                      > "${stage}/etc/group"
