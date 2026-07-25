@@ -65,6 +65,13 @@ pub struct HostConfig {
     pub vcpus: u32,
     pub max_slots: u32,
     pub boot_timeout: Duration,
+    /// How long a warm slot may sit unused before it is reaped down to
+    /// `min_warm`.
+    pub idle_ttl: Duration,
+    /// How often the maintenance pass runs.
+    pub maintenance_interval: Duration,
+    /// Budget for a single health-check `ping`.
+    pub health_timeout: Duration,
 }
 
 impl HostConfig {
@@ -126,6 +133,22 @@ pub struct Pool {
     pub metrics: Metrics,
 }
 
+#[derive(Debug, Default, Clone, Copy)]
+pub struct MaintenanceReport {
+    pub checked: usize,
+    /// Destroyed for sitting idle beyond `idle_ttl`, above `min_warm`.
+    pub reaped: u64,
+    /// Destroyed for failing a health check — these would otherwise have been
+    /// handed to a real request.
+    pub unhealthy: u64,
+}
+
+impl MaintenanceReport {
+    pub fn did_something(&self) -> bool {
+        self.reaped > 0 || self.unhealthy > 0
+    }
+}
+
 #[derive(Debug, Default)]
 pub struct Metrics {
     pub invocations: std::sync::atomic::AtomicU64,
@@ -135,6 +158,12 @@ pub struct Metrics {
     /// so that the failure is *visible* rather than discovered when the host
     /// runs out of memory.
     pub slot_leaks: std::sync::atomic::AtomicU64,
+    /// Slots destroyed for idleness.
+    pub reaped: std::sync::atomic::AtomicU64,
+    /// Slots destroyed for failing a health check. A rising count here means
+    /// slots are dying quietly between invocations, which is worth an alert
+    /// even though no request ever failed.
+    pub unhealthy: std::sync::atomic::AtomicU64,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -318,6 +347,74 @@ impl Pool {
         info!(function = name, slots = count, "function drained");
     }
 
+    /// One maintenance pass: health-check idle slots, then reap surplus ones.
+    ///
+    /// Both halves exist for the same reason — a pooled slot is only useful if
+    /// it will still serve, and only affordable if it does not outlive demand.
+    ///
+    /// Slots are taken *out* of the pool for the duration of the pass rather
+    /// than held under the lock across `await` points. Pinging a slot takes a
+    /// round trip to a guest; blocking every checkout for that would make
+    /// maintenance visible as latency on real requests.
+    pub async fn maintain(&self) -> MaintenanceReport {
+        let mut report = MaintenanceReport::default();
+
+        let names: Vec<String> = self.functions.lock().await.keys().cloned().collect();
+        for name in names {
+            let Some(spec) = self.get(&name).await else { continue };
+
+            let taken: Vec<Slot> = {
+                let mut warm = self.warm.lock().await;
+                warm.remove(&name).unwrap_or_default()
+            };
+            if taken.is_empty() {
+                continue;
+            }
+
+            // Newest first, so the slots that survive reaping are the ones most
+            // recently proven to work.
+            let mut taken = taken;
+            taken.sort_by_key(|s| std::cmp::Reverse(s.last_used));
+
+            let mut keep: Vec<Slot> = Vec::with_capacity(taken.len());
+            for mut slot in taken {
+                let surplus = keep.len() as u32 >= spec.min_warm;
+                let stale = slot.idle_for() >= self.host.idle_ttl;
+
+                if surplus && stale {
+                    let index = slot.config.index;
+                    slot.destroy().await;
+                    self.indices.lock().await.give_back(index);
+                    report.reaped += 1;
+                    self.metrics.reaped.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    continue;
+                }
+
+                if slot.ping(self.host.health_timeout).await {
+                    keep.push(slot);
+                } else {
+                    let index = slot.config.index;
+                    warn!(function = %name, index, "slot failed its health check; destroying");
+                    slot.destroy().await;
+                    self.indices.lock().await.give_back(index);
+                    report.unhealthy += 1;
+                    self.metrics.unhealthy.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                }
+            }
+
+            report.checked += keep.len() + report.reaped as usize;
+            if !keep.is_empty() {
+                self.warm.lock().await.entry(name.clone()).or_default().extend(keep);
+            }
+
+            // Reaping and health checks can drop the pool below min_warm, so the
+            // refill has to happen here rather than only on the request path.
+            self.refill(&spec).await;
+        }
+
+        report
+    }
+
     /// Destroy every slot and return every index. Called on shutdown.
     pub async fn drain_all(&self) {
         let mut warm = self.warm.lock().await;
@@ -396,12 +493,26 @@ mod tests {
             vcpus: 1,
             max_slots: 4,
             boot_timeout: Duration::from_secs(10),
+            idle_ttl: Duration::from_secs(300),
+            maintenance_interval: Duration::from_secs(30),
+            health_timeout: Duration::from_secs(2),
         };
         assert_eq!(h.rootfs_for("python"), PathBuf::from("/a/rootfs-python.ext4"));
         assert_eq!(h.rootfs_for("rust-static"), PathBuf::from("/a/rootfs-rust.ext4"));
         // Unknown runtimes fall back to the minimal image rather than failing at
         // boot with a missing-file error.
         assert_eq!(h.rootfs_for("nodejs"), PathBuf::from("/a/rootfs-rust.ext4"));
+    }
+
+    #[test]
+    fn maintenance_report_only_speaks_when_it_acted() {
+        // The maintenance pass runs every 30s forever. Logging an empty report
+        // each time would bury the ones that matter.
+        assert!(!MaintenanceReport::default().did_something());
+        assert!(MaintenanceReport { reaped: 1, ..Default::default() }.did_something());
+        assert!(MaintenanceReport { unhealthy: 1, ..Default::default() }.did_something());
+        // "checked" alone is not news.
+        assert!(!MaintenanceReport { checked: 9, ..Default::default() }.did_something());
     }
 
     #[test]

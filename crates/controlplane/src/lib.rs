@@ -53,7 +53,23 @@ impl HostProfile {
 }
 
 /// Assemble a [`pool::HostConfig`] from the repository layout and host profile.
-pub fn host_config(root: &Path, profile: &HostProfile, max_slots: Option<u32>) -> Result<pool::HostConfig> {
+pub struct Tunables {
+    pub max_slots: Option<u32>,
+    pub idle_ttl: Duration,
+    pub maintenance_interval: Duration,
+}
+
+impl Default for Tunables {
+    fn default() -> Self {
+        Self {
+            max_slots: None,
+            idle_ttl: Duration::from_secs(300),
+            maintenance_interval: Duration::from_secs(30),
+        }
+    }
+}
+
+pub fn host_config(root: &Path, profile: &HostProfile, tun: &Tunables) -> Result<pool::HostConfig> {
     let artifacts = root.join("artifacts");
     let kernel = find_kernel(&artifacts)
         .context("no vmlinux-* in artifacts/ — run 'make artifacts'")?;
@@ -66,8 +82,13 @@ pub fn host_config(root: &Path, profile: &HostProfile, max_slots: Option<u32>) -
         arch: profile.arch.clone(),
         cidr_base: profile.cidr_base.clone(),
         vcpus: profile.slot_vcpu,
-        max_slots: max_slots.unwrap_or(profile.max_slots),
+        max_slots: tun.max_slots.unwrap_or(profile.max_slots),
         boot_timeout: Duration::from_secs(10),
+        idle_ttl: tun.idle_ttl,
+        maintenance_interval: tun.maintenance_interval,
+        // A healthy agent answers a ping in microseconds. A generous budget here
+        // only delays noticing a slot that is already gone.
+        health_timeout: Duration::from_secs(2),
     })
 }
 

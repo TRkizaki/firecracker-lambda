@@ -6,7 +6,7 @@ use std::path::PathBuf;
 
 use anyhow::{Context, Result};
 use clap::Parser;
-use fcl_controlplane::{api, host_config, pool::Pool, HostProfile};
+use fcl_controlplane::{api, host_config, pool::Pool, HostProfile, Tunables};
 use tracing::{info, warn};
 
 #[derive(Parser, Debug)]
@@ -27,6 +27,16 @@ struct Args {
     /// a host that fits thirty.
     #[arg(long)]
     max_slots: Option<u32>,
+
+    /// Seconds a warm slot may sit unused before being reaped down to
+    /// `min_warm`. A burst of traffic should not leave dozens of VMs resident an
+    /// hour later.
+    #[arg(long, default_value_t = 300)]
+    idle_ttl_s: u64,
+
+    /// Seconds between maintenance passes: health-check idle slots, reap surplus.
+    #[arg(long, default_value_t = 30)]
+    maintenance_interval_s: u64,
 }
 
 #[tokio::main]
@@ -43,7 +53,12 @@ async fn main() -> Result<()> {
 
     let profile = HostProfile::load(&root.join("config/host-profile.env"))
         .context("loading the host profile")?;
-    let host = host_config(&root, &profile, args.max_slots)?;
+    let tunables = Tunables {
+        max_slots: args.max_slots,
+        idle_ttl: std::time::Duration::from_secs(args.idle_ttl_s),
+        maintenance_interval: std::time::Duration::from_secs(args.maintenance_interval_s),
+    };
+    let host = host_config(&root, &profile, &tunables)?;
 
     if !host.firecracker_bin.exists() {
         anyhow::bail!(
@@ -65,6 +80,39 @@ async fn main() -> Result<()> {
     warn!("slots require pre-created TAP devices: make net-up SLOT=<n>");
 
     let pool = Pool::new(host);
+
+    // Maintenance runs on its own task rather than being triggered by requests:
+    // an idle pool is exactly the case that needs reaping, and by definition no
+    // request is arriving to drive it.
+    {
+        let pool = pool.clone();
+        let interval = tunables.maintenance_interval;
+        let ttl = tunables.idle_ttl;
+        info!(
+            interval_s = interval.as_secs(),
+            idle_ttl_s = ttl.as_secs(),
+            "maintenance task started"
+        );
+        tokio::spawn(async move {
+            let mut ticker = tokio::time::interval(interval);
+            // The first tick fires immediately; skip it so startup is not
+            // competing with the initial warm-pool fill.
+            ticker.tick().await;
+            loop {
+                ticker.tick().await;
+                let report = pool.maintain().await;
+                if report.did_something() {
+                    info!(
+                        checked = report.checked,
+                        reaped = report.reaped,
+                        unhealthy = report.unhealthy,
+                        "maintenance"
+                    );
+                }
+            }
+        });
+    }
+
     let app = api::router(pool.clone());
 
     let listener = tokio::net::TcpListener::bind(&args.listen)

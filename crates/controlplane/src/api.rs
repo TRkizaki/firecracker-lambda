@@ -229,6 +229,16 @@ async fn metrics(State(pool): State<Arc<Pool>>) -> impl IntoResponse {
     out.push_str("# TYPE fcl_slots gauge\n");
     out.push_str(&format!("fcl_slots {tracked}\n"));
 
+    out.push_str("# HELP fcl_slots_reaped_total Warm slots destroyed for exceeding idle_ttl.\n");
+    out.push_str("# TYPE fcl_slots_reaped_total counter\n");
+    out.push_str(&format!("fcl_slots_reaped_total {}\n", m.reaped.load(Ordering::Relaxed)));
+
+    // Worth alerting on even though no request ever failed: a rising count means
+    // slots are dying quietly between invocations.
+    out.push_str("# HELP fcl_slots_unhealthy_total Warm slots destroyed for failing a health check.\n");
+    out.push_str("# TYPE fcl_slots_unhealthy_total counter\n");
+    out.push_str(&format!("fcl_slots_unhealthy_total {}\n", m.unhealthy.load(Ordering::Relaxed)));
+
     out.push_str("# HELP fcl_slot_leaks_total Slots the supervisor lost track of. Must be 0.\n");
     out.push_str("# TYPE fcl_slot_leaks_total counter\n");
     out.push_str(&format!("fcl_slot_leaks_total {}\n", m.slot_leaks.load(Ordering::Relaxed)));

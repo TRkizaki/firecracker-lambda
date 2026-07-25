@@ -113,6 +113,10 @@ pub struct Slot {
     /// Host-side wall clock from spawn to `ready`. The difference between this
     /// and `boot_ms` is the platform's own overhead.
     pub spawn_to_ready_ms: u64,
+    /// When this slot last finished an invocation, or booted. Drives idle
+    /// reaping: a burst of traffic must not leave dozens of VMs resident an hour
+    /// later.
+    pub last_used: Instant,
     child: Option<Child>,
     api: FcApi,
     conn: Option<AgentConn>,
@@ -145,6 +149,7 @@ impl Slot {
             state: SlotState::Booting,
             boot_ms: 0,
             spawn_to_ready_ms: 0,
+            last_used: Instant::now(),
             child: None,
             api,
             conn: None,
@@ -256,6 +261,7 @@ impl Slot {
                     "slot ready"
                 );
                 self.state = SlotState::Ready;
+                self.last_used = Instant::now();
                 Ok(())
             }
             other => Err(SlotError::Other(format!("expected ready, got {other:?}"))),
@@ -310,6 +316,7 @@ impl Slot {
                     Message::Error { error_type, .. } => error_type.slot_is_reusable(),
                     _ => false,
                 };
+                self.last_used = Instant::now();
                 if reusable {
                     self.state = SlotState::Ready;
                 } else {
@@ -326,6 +333,41 @@ impl Slot {
                 (Message::error(id, ErrorType::Runtime, format!("vsock: {e}")), false)
             }
         }
+    }
+
+    /// Liveness check for a pooled slot.
+    ///
+    /// A slot that has sat idle may have died in ways nothing has noticed yet —
+    /// the guest kernel panicked, the agent exited, the handler wedged. Handing
+    /// such a slot to a real request turns a background failure into a user
+    /// facing one, so idle slots are checked before they are dispatched to.
+    ///
+    /// Returns false on any failure, including a protocol reply that is not a
+    /// `pong`: the point is "can this slot still serve", not "why not".
+    pub async fn ping(&mut self, timeout: Duration) -> bool {
+        let id = format!("hc-{}", self.config.index);
+        if self.conn.is_none() {
+            match AgentConn::connect_invoke(self.config.vsock_path()).await {
+                Ok(c) => self.conn = Some(c),
+                Err(_) => return false,
+            }
+        }
+        let req = Message::Ping { v: PROTOCOL_VERSION, id: id.clone() };
+        let conn = self.conn.as_mut().expect("connection was just established");
+        match conn.request(&req, timeout).await {
+            Ok(Message::Pong { id: got, .. }) if got == id => true,
+            _ => {
+                // A slot that failed a health check must not keep a connection a
+                // later invocation could reuse.
+                self.conn = None;
+                false
+            }
+        }
+    }
+
+    /// How long this slot has been idle.
+    pub fn idle_for(&self) -> Duration {
+        self.last_used.elapsed()
     }
 
     /// Why the Firecracker process is gone, if it is.

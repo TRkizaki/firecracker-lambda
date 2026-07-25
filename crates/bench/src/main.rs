@@ -19,7 +19,7 @@ use clap::Parser;
 use fcl_controlplane::{
     host_config,
     pool::{FunctionSpec, Pool},
-    HostProfile,
+    HostProfile, Tunables,
 };
 
 #[derive(Parser, Debug)]
@@ -47,7 +47,11 @@ async fn main() -> Result<()> {
 
     let profile = HostProfile::load(&root.join("config/host-profile.env"))?;
     let max_needed = args.levels.iter().copied().max().unwrap_or(1);
-    let host = host_config(&root, &profile, Some(max_needed))?;
+    let host = host_config(
+        &root,
+        &profile,
+        &Tunables { max_slots: Some(max_needed), ..Default::default() },
+    )?;
 
     // Checked once, up front: N boot failures that all say "no such device" are
     // far less useful than one message naming the missing TAPs.

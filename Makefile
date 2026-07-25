@@ -115,9 +115,9 @@ bench:
 
 # ----------------------------------------------------------- verification ---
 
-## verify-isolation: assert the seven trust-model invariants
+## verify-isolation: assert the seven trust-model invariants (needs net-up SLOT)
 verify-isolation:
-	$(call pending,G,11-production-roadmap.md,scripts/09-verify-isolation.sh)
+	@$(S)/09-verify-isolation.sh $(SLOT)
 
 ## clean: remove run state and report anything that leaked
 clean:
