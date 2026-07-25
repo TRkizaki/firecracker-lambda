@@ -1,0 +1,19 @@
+[package]
+name = "fcl-bench"
+description = "Concurrent cold-boot load harness for the supervision core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[[bin]]
+name = "fcl-bench"
+path = "src/main.rs"
+
+[dependencies]
+fcl-controlplane = { path = "../controlplane" }
+fcl-proto.workspace = true
+serde_json.workspace = true
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "time"] }
+anyhow = "1"
+clap = { version = "4", features = ["derive"] }

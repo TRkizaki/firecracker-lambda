@@ -63,10 +63,16 @@ fn run() -> Result<(), String> {
     let runtime = detect_runtime()?;
     log!("runtime={runtime}");
 
-    // Started before announcing readiness: "ready" must mean the handler is
-    // loaded and can serve, not merely that the agent is up. A control plane
-    // that dispatched on a premature ready would see the first invocation of
-    // every slot pay startup cost it thought it had already paid.
+    // Started before announcing readiness, so a failure to launch the handler is
+    // reported as a boot failure rather than as a broken first invocation.
+    //
+    // Note what this does *not* guarantee: spawn() returns as soon as the
+    // process exists, not once it can serve. A CPython handler is still
+    // importing at this point, so its first invocation waits for that — which is
+    // the behaviour docs/08-runtimes.md documents ("the first invocation on a
+    // slot is slower"). Making `ready` mean "handler is serving" would need the
+    // handler to signal back, which would break the property that any static ELF
+    // speaking the protocol works unmodified.
     let mut handler = Handler::start(&runtime)?;
 
     let boot_ms = boot_ms();

@@ -40,6 +40,21 @@ done
 
 mkdir -p "$ART"
 
+# Remove staging directories left by an interrupted or failed run. A RETURN trap
+# does not fire when `set -e` aborts mid-function, so these can survive — and the
+# python one holds ~400 MiB of unpacked Ubuntu owned by root.
+for stale in "${FCL_ROOT}"/.stage-*; do
+    [ -e "$stale" ] || continue
+    info "removing stale staging directory $(basename "$stale")"
+    rm -rf "$stale" 2>/dev/null || {
+        if command -v sudo >/dev/null 2>&1; then
+            sudo rm -rf "$stale" || warn "could not remove $stale"
+        else
+            warn "could not remove $stale (owned by root)"
+        fi
+    }
+done
+
 # ------------------------------------------------------------------ helpers --
 
 # Record a file's checksum in artifacts/SHA256SUMS, replacing any previous entry.
@@ -250,10 +265,17 @@ build_python_rootfs() {
         info "python3 already present in the base image"
     fi
 
+    # The base image is a minimal Ubuntu and does not necessarily contain the
+    # directories this project installs into. /sbin exists; /opt does not, and
+    # `install` does not create parent directories — it fails with "No such file
+    # or directory" naming the *file*, which reads like a permissions problem.
+    $SUDO mkdir -p "${stage}/root"/{opt,proc,sys,run,tmp}
+
     if [ -x "${GUEST_BIN}/fc-agent" ]; then
         $SUDO install -m 0755 "${GUEST_BIN}/fc-agent" "${stage}/root/sbin/fc-agent"
         init=/sbin/fc-agent
         has_agent=1
+        info "fc-agent installed — image boots to the agent"
     else
         init=/bin/sh
         warn "fc-agent not built yet — image will boot to a shell"

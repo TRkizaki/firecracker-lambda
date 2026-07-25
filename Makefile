@@ -10,6 +10,7 @@ SHELL := /usr/bin/env bash
 SLOT    ?= 0
 RUNTIME ?= rust-static
 PAYLOAD ?= {}
+LEVELS  ?= 1,2
 
 S := scripts
 
@@ -104,11 +105,13 @@ ping:
 
 ## daemon: run the control plane on :8080
 daemon:
-	$(call pending,H,10-control-plane.md,crates/controlplane)
+	@cargo build --release -p fcl-controlplane
+	@./target/release/fcl-controlplane --root .
 
-## bench: concurrent cold boots at N = 1/8/32/64
+## bench: concurrent cold boots (needs a TAP per slot: make net-up SLOT=n)
 bench:
-	$(call pending,H,10-control-plane.md,crates/bench)
+	@cargo build --release -p fcl-bench
+	@./target/release/fcl-bench --root . --levels $(LEVELS)
 
 # ----------------------------------------------------------- verification ---
 

@@ -1,0 +1,36 @@
+[package]
+name = "fcl-controlplane"
+description = "Supervises microVM slots, keeps a warm pool, and serves the invoke API"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[[bin]]
+name = "fcl-controlplane"
+path = "src/main.rs"
+
+[lib]
+name = "fcl_controlplane"
+path = "src/lib.rs"
+
+[dependencies]
+fcl-proto.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "io-util", "process", "time", "sync", "signal", "fs"] }
+axum = "0.8"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+anyhow = "1"
+thiserror = "2"
+clap = { version = "4", features = ["derive", "env"] }
+
+# Deliberately no hyper/hyperlocal. The Firecracker API is eight endpoints that
+# all take a small JSON body and return 204 or a small JSON document over a Unix
+# socket we control both ends of. A hand-written HTTP/1.1 client for that is
+# ~100 lines with no version churn — see src/fcapi.rs.
+
+[dev-dependencies]
+tokio = { version = "1", features = ["full"] }

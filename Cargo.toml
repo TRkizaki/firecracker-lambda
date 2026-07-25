@@ -3,10 +3,10 @@ resolver = "2"
 members = [
     "crates/proto",
     "crates/agent",
+    "crates/controlplane",
+    "crates/bench",
     "functions/hello-rust",
 ]
-# crates/controlplane and crates/bench arrive in Stage H. A workspace member that
-# does not exist breaks every cargo command, so they are added when they are real.
 
 [workspace.package]
 version = "0.1.0"
