@@ -21,7 +21,7 @@
 **/*.rs.bk
 
 # Rootfs staging directories, if a build is interrupted before cleanup.
-/.stage-*
+/.stage-*/
 
 # Exported session transcripts. Not source, and they can contain host paths and
 # email addresses — keep them out of a public repository.

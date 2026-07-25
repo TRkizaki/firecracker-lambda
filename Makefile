@@ -54,9 +54,13 @@ firecracker:
 
 # ------------------------------------------------------------- Stage D -----
 
-## artifacts: fetch the guest kernel and build the rootfs images
+## artifacts: fetch the guest kernel and build the rust rootfs image
 artifacts:
-	$(call pending,D,03-guest-artifacts.md,scripts/04-build-rootfs.sh + artifacts/)
+	@$(S)/04-build-rootfs.sh rust
+
+## artifacts-python: build the python rootfs image as well (sudo — needs chroot)
+artifacts-python:
+	@$(S)/04-build-rootfs.sh python
 
 # ------------------------------------------------------------- Stage E -----
 
