@@ -50,7 +50,7 @@ toolchain:
 
 ## firecracker: download and verify the Firecracker binary into bin/
 firecracker:
-	$(call pending,C,01-host-requirements.md,scripts/03-fetch-firecracker.sh)
+	@$(S)/03-fetch-firecracker.sh
 
 # ------------------------------------------------------------- Stage D -----
 
