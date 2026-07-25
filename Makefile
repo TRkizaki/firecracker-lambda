@@ -94,7 +94,11 @@ vm-config:
 
 ## invoke: send one invocation to SLOT with PAYLOAD
 invoke:
-	$(call pending,G,07-agent-protocol.md,scripts/08-invoke.sh)
+	@$(S)/08-invoke.sh $(SLOT) '$(PAYLOAD)'
+
+## ping: health-check the agent in SLOT
+ping:
+	@$(S)/08-invoke.sh $(SLOT) --ping
 
 # ------------------------------------------------------------- Stage H -----
 
@@ -130,5 +134,5 @@ distclean: clean
 	@printf 'removed artifacts, binaries and build output\n'
 
 .PHONY: help preflight deps toolchain firecracker artifacts net-up net-down \
-        run stop vm-config invoke daemon bench verify-isolation clean distclean \
+        run stop vm-config invoke ping daemon bench verify-isolation clean distclean \
         net-down-all artifacts-python

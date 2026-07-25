@@ -1,0 +1,14 @@
+[package]
+name = "hello-rust"
+description = "Example rust-static handler"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[[bin]]
+name = "hello-rust"
+path = "src/main.rs"
+
+[dependencies]
+serde_json.workspace = true

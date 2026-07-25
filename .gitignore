@@ -27,3 +27,7 @@
 # email addresses — keep them out of a public repository.
 /*-local-command-caveat*.txt
 /*.transcript.txt
+
+# Python bytecode from running the runtime shim locally.
+__pycache__/
+*.py[cod]

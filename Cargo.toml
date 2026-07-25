@@ -1,0 +1,31 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/proto",
+    "crates/agent",
+    "functions/hello-rust",
+]
+# crates/controlplane and crates/bench arrive in Stage H. A workspace member that
+# does not exist breaks every cargo command, so they are added when they are real.
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+rust-version = "1.97"
+
+[workspace.dependencies]
+fcl-proto = { path = "crates/proto" }
+serde      = { version = "1", features = ["derive"] }
+serde_json = "1"
+vsock      = "0.5"
+rustix     = { version = "1", features = ["mount", "process", "fs", "system"] }
+
+[profile.release]
+# Guest binaries live in a 32 MiB image and are read on every cold start, so size
+# is a latency concern rather than a matter of taste.
+opt-level     = "z"
+lto           = true
+codegen-units = 1
+panic         = "abort"
+strip         = true

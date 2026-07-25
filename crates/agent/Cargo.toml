@@ -1,0 +1,26 @@
+[package]
+name = "fc-agent"
+description = "PID 1 inside the guest: mounts, network, and the vsock invocation loop"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[[bin]]
+name = "fc-agent"
+path = "src/main.rs"
+
+[dependencies]
+fcl-proto.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+vsock.workspace = true
+# libc rather than a higher-level wrapper: the agent needs exactly three syscalls
+# (mount, waitpid, sync) with well-known signatures, and vsock already brings it
+# in, so this adds no weight.
+libc = "0.2"
+
+# Deliberately no async runtime. The agent serves one connection at a time inside
+# a 32 MiB image; tokio would add megabytes and a scheduler for no gain, in a
+# program that is PID 1 with no way to attach a debugger. See
+# docs/09-language-decision.md.

@@ -37,6 +37,15 @@ load_profile() {
     set -a; . "$f"; set +a
 }
 
+# ---------------------------------------------------------------- protocol --
+
+# Must match crates/proto/src/lib.rs. Duplicated because a shell script cannot
+# read Rust constants; kept adjacent to a comment saying so, because two
+# definitions of one number is exactly how protocols drift.
+FCL_HOST_CID=2       # reserved by the vsock specification
+FCL_PORT_READY=51    # guest -> host, readiness announcement
+FCL_PORT_INVOKE=52   # host -> guest, invocations and health checks
+
 # ------------------------------------------------------------ slot network --
 
 # Derive every per-slot network value from the slot index and the host profile.
