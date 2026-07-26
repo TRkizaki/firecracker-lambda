@@ -65,9 +65,9 @@ artifacts-python:
 
 # ------------------------------------------------------------- Stage E -----
 
-## net-up: create the TAP device and NAT rules for SLOT (sudo)
+## net-up: create the TAP device and NAT rules for SLOT (sudo; OWNER=uid for jails)
 net-up:
-	@$(S)/05-net-up.sh $(SLOT)
+	@$(S)/05-net-up.sh $(SLOT) $(if $(OWNER),--owner $(OWNER),)
 
 ## net-down: remove the TAP device and every rule it added for SLOT (sudo)
 net-down:
@@ -113,6 +113,20 @@ bench:
 	@cargo build --release -p fcl-bench
 	@./target/release/fcl-bench --root . --levels $(LEVELS)
 
+# ------------------------------------------------------- Phase 2: jailer ----
+
+## jail-boot: boot SLOT under jailer — chroot, uid drop, cgroup (sudo)
+jail-boot:
+	@$(S)/10-jail-boot.sh $(SLOT) --runtime $(RUNTIME) $(if $(DETACH),--detach,)
+
+## jail-stop: stop the jailed microVM in SLOT and remove its jail (sudo)
+jail-stop:
+	@$(S)/10-jail-boot.sh $(SLOT) --stop
+
+## jail-inspect: show the jail contents and ownership for SLOT (sudo)
+jail-inspect:
+	@$(S)/10-jail-boot.sh $(SLOT) --inspect
+
 # ----------------------------------------------------------- verification ---
 
 ## verify-isolation: assert the seven trust-model invariants (needs net-up SLOT)
@@ -138,4 +152,5 @@ distclean: clean
 
 .PHONY: help preflight deps toolchain firecracker artifacts net-up net-down \
         run stop vm-config invoke ping daemon bench verify-isolation clean distclean \
+        jail-boot jail-stop jail-inspect \
         net-down-all artifacts-python

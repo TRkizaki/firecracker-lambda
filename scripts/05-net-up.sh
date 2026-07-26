@@ -18,8 +18,21 @@ set -euo pipefail
 
 load_profile
 
-SLOT="${1:-}"
-[ -n "$SLOT" ] || die "usage: $(basename "$0") <slot>"
+SLOT=""
+# Who may open the TAP. Defaults to the invoking user, which is what an
+# unjailed Phase 1 slot needs. A jailed slot runs as a different uid and must
+# own its TAP, or TUNSETIFF fails with EPERM — see docs/12-jailer.md.
+TAP_OWNER="$(id -un)"
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --owner)   shift; TAP_OWNER="${1:-}" ;;
+        --owner=*) TAP_OWNER="${1#*=}" ;;
+        -*)        die "unknown option: $1" ;;
+        *)         SLOT="$1" ;;
+    esac
+    shift
+done
+[ -n "$SLOT" ] || die "usage: $(basename "$0") <slot> [--owner <uid|name>]"
 fcl_slot_net "$SLOT"
 
 IFACE="${FCL_DEFAULT_IFACE:-}"
@@ -62,13 +75,22 @@ done < <(host_networks)
 # --------------------------------------------------------------- tap dev ----
 
 if ip link show "$FCL_TAP" >/dev/null 2>&1; then
-    info "${FCL_TAP} already exists"
+    # Ownership is a property of the device, fixed at creation. An existing TAP
+    # with the wrong owner cannot be adopted, and the resulting failure is a
+    # cryptic EPERM from firecracker rather than anything naming the device.
+    want_uid="$(id -u "$TAP_OWNER" 2>/dev/null || printf '%s' "$TAP_OWNER")"
+    have_uid="$(cat "/sys/class/net/${FCL_TAP}/owner" 2>/dev/null || echo -1)"
+    if [ "$have_uid" != "$want_uid" ]; then
+        die "${FCL_TAP} exists but is owned by uid ${have_uid}, not ${want_uid} (${TAP_OWNER});
+       run 'make net-down SLOT=${SLOT}' first, then recreate it with the right owner"
+    fi
+    info "${FCL_TAP} already exists (owner uid ${have_uid})"
 else
     # `user` makes the device openable by an unprivileged process, which is what
     # lets Firecracker itself run without root.
-    $SUDO ip tuntap add "$FCL_TAP" mode tap user "$(id -un)" \
-        || die "failed to create ${FCL_TAP}"
-    info "created ${FCL_TAP} (owner: $(id -un))"
+    $SUDO ip tuntap add "$FCL_TAP" mode tap user "$TAP_OWNER" \
+        || die "failed to create ${FCL_TAP} owned by ${TAP_OWNER}"
+    info "created ${FCL_TAP} (owner: ${TAP_OWNER})"
 fi
 
 if ip -4 addr show dev "$FCL_TAP" 2>/dev/null | grep -q "inet ${FCL_HOST_IP}/30"; then
